@@ -4,7 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DateTime } from "luxon";
 import { useSocket } from "../admin/(app)/posts/_lib/socket";
 import { fetchPosts, type PostItem } from "../admin/(app)/posts/_lib/postsApi";
-import { cleanStr } from "../admin/(app)/posts/_lib/helpers";
+import {
+  cleanStr,
+  getPostSlideDurationConfig,
+  getSlideFullscreenConfig,
+} from "../admin/(app)/posts/_lib/helpers";
 import { ImageSlider } from "../components/ImageSlider";
 import { VideoSlider } from "../components/VideoSlider";
 import Image from "next/image";
@@ -34,7 +38,15 @@ type PrayerKey = "Fajr" | "Dhuhr" | "Asr" | "Maghrib" | "Isha";
 const PRAYER_ORDER: PrayerKey[] = ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"];
 
 type SlideType = "post" | "schedule" | "media" | "donation";
-type SlideItem = { key: string; post: PostItem; type: SlideType };
+type SlideItem = {
+  key: string;
+  post: PostItem;
+  type: SlideType;
+  fullscreen: boolean;
+  fullscreenDurationMode: "duration" | "always";
+  fullscreenDurationMs: number;
+  slideDurationMs: number;
+};
 
 function formatIDR(n: number) {
   try {
@@ -154,16 +166,23 @@ function TopBar({
   );
 }
 
-function DescriptionView({ html }: { html: string }) {
+function DescriptionView({
+  html,
+  invert = false,
+}: {
+  html: string;
+  invert?: boolean;
+}) {
   const safe = sanitizeHtml(html || "");
   return (
     <div
       className={[
-        "prose prose-zinc max-w-none",
+        "prose max-w-none",
+        invert ? "prose-invert" : "prose-zinc",
         "prose-p:my-2 prose-li:my-1",
-        "prose-a:text-zinc-900 prose-a:underline",
-        "prose-strong:text-zinc-900",
-        "prose-blockquote:border-l-zinc-200 prose-blockquote:text-zinc-600",
+        invert
+          ? "prose-a:text-white prose-a:underline prose-strong:text-white prose-blockquote:border-l-white/40 prose-blockquote:text-white/80"
+          : "prose-a:text-zinc-900 prose-a:underline prose-strong:text-zinc-900 prose-blockquote:border-l-zinc-200 prose-blockquote:text-zinc-600",
       ].join(" ")}
       dangerouslySetInnerHTML={{ __html: safe }}
     />
@@ -410,14 +429,58 @@ function SlideRenderer({
   post,
   type,
   mediaIntervalMs,
+  fullscreen = false,
 }: {
   post: PostItem;
   type: SlideType;
   mediaIntervalMs: number;
+  fullscreen?: boolean;
 }) {
   const f = (post.fields || {}) as Record<string, any>;
 
   if (type === "post") {
+    if (fullscreen) {
+      const blocks: { n: number; t: string; d: string }[] = [];
+      for (let i = 1; i <= 10; i++) {
+        const t = cleanStr(f[`title_${i}`]);
+        const d = cleanStr(f[`description_${i}`]);
+        if (t || d) blocks.push({ n: i, t, d: f[`description_${i}`] || "" });
+      }
+      if (blocks.length === 0) {
+        blocks.push({ n: 1, t: "Untitled", d: "" });
+      }
+
+      return (
+        <div
+          className={`grid gap-6 ${
+            blocks.length > 1 ? "md:grid-cols-2" : "mx-auto w-full max-w-6xl"
+          }`}
+        >
+          {blocks.map((b) => (
+            <div
+              key={b.n}
+              className="rounded-3xl border border-white/20 bg-black/45 p-8 sm:p-10 backdrop-blur"
+            >
+              {b.t ? (
+                <div className="text-3xl sm:text-5xl font-semibold leading-tight">
+                  {b.t}
+                </div>
+              ) : null}
+              {b.d ? (
+                <div
+                  className={`${
+                    b.t ? "mt-4" : ""
+                  } text-xl sm:text-3xl leading-relaxed text-white/90`}
+                >
+                  <DescriptionView html={b.d} invert />
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      );
+    }
+
     const title = cleanStr(f.title_1) || "Untitled";
     // const desc = stripHtml(cleanStr(f.description_1) || "");
     const desc = f.description_1 || "";
@@ -440,6 +503,14 @@ function SlideRenderer({
 
     const rows = parseScheduleRows(raw);
 
+    if (fullscreen) {
+      return (
+        <div className="w-full rounded-3xl border border-white/20 bg-black/45 p-6 backdrop-blur">
+          <ScheduleTableLanding rows={rows} title={title} caption={caption} />
+        </div>
+      );
+    }
+
     return <ScheduleTableLanding rows={rows} title={title} caption={caption} />;
   }
 
@@ -451,6 +522,37 @@ function SlideRenderer({
 
     const isImages = mt === "images" || mt === "popup_images";
     const isVideo = mt === "video" || mt === "popup_video";
+
+    if (fullscreen) {
+      return (
+        <div className="h-[calc(100vh-5rem)] w-full overflow-hidden rounded-3xl border border-white/15 bg-black">
+          {isImages ? (
+            <ImageSlider
+              urls={urls}
+              intervalMs={Math.max(500, Number(mediaIntervalMs || 15000))}
+              fadeMs={600}
+              fullscreen
+            />
+          ) : null}
+
+          {isVideo ? (
+            <VideoSlider
+              urls={urls}
+              intervalMs={Math.max(500, Number(mediaIntervalMs || 15000))}
+              fadeMs={600}
+              muted
+              fullscreen
+            />
+          ) : null}
+
+          {!isImages && !isVideo ? (
+            <div className="flex h-full items-center justify-center text-lg text-white/80">
+              Media type tidak dikenali.
+            </div>
+          ) : null}
+        </div>
+      );
+    }
 
     return (
       <div className="rounded-2xl border border-white/15 bg-white/5 p-4">
@@ -521,10 +623,24 @@ function SlideRenderer({
   makeItem("zakat", "Zakat");
 
   return (
-    <div className="rounded-2xl border border-white/15 bg-white/5 p-4">
-      <div className="text-base font-semibold">Donation</div>
+    <div
+      className={
+        fullscreen
+          ? "w-full rounded-3xl border border-white/20 bg-black/45 p-6 sm:p-10 backdrop-blur"
+          : "rounded-2xl border border-white/15 bg-white/5 p-4"
+      }
+    >
+      <div className={fullscreen ? "text-2xl font-semibold" : "text-base font-semibold"}>
+        Donation
+      </div>
       <div className="grid sm:grid-cols-1 justify-items-end ">
-        <div className="mt-3 grid gap-2 sm:grid-cols-1 h-full w-full">
+        <div
+          className={`mt-3 grid gap-4 h-full w-full ${
+            fullscreen && items.length > 1
+              ? "md:grid-cols-2 lg:grid-cols-3"
+              : "sm:grid-cols-1"
+          }`}
+        >
           {items.length ? (
             items.map((x) => (
               <div
@@ -728,38 +844,71 @@ export default function LandingPage() {
     const acc: SlideItem[] = [];
     for (const p of sortedPosts) {
       const types = getPostSlideTypes(p);
+      const postDur = getPostSlideDurationConfig(p.fields, slideDurationMs);
       for (const t of types) {
-        acc.push({ key: `${p.id}:${t}`, post: p, type: t });
+        const fsCfg = getSlideFullscreenConfig(p.fields, t);
+        acc.push({
+          key: `${p.id}:${t}`,
+          post: p,
+          type: t,
+          fullscreen: fsCfg.enabled,
+          fullscreenDurationMode: fsCfg.durationMode,
+          fullscreenDurationMs: fsCfg.durationMs,
+          slideDurationMs: postDur.effectiveMs,
+        });
       }
     }
     return acc;
-  }, [sortedPosts]);
+  }, [sortedPosts, slideDurationMs]);
+
+  const alwaysFullscreenSlides = useMemo(
+    () =>
+      slides.filter((s) => s.fullscreen && s.fullscreenDurationMode === "always"),
+    [slides],
+  );
+
+  const effectiveSlides = useMemo(
+    () => (alwaysFullscreenSlides.length > 0 ? alwaysFullscreenSlides : slides),
+    [alwaysFullscreenSlides, slides],
+  );
 
   // Reset index kalau out-of-range saat slides berubah
   useEffect(() => {
-    if (slideIdx >= slides.length) setSlideIdx(0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slides.length]);
+    if (slideIdx >= effectiveSlides.length) setSlideIdx(0);
+  }, [slideIdx, effectiveSlides.length]);
 
-  // Slider timer: pakai slideDurationMs (khusus perpindahan tipe slide)
+  const activeSlide = effectiveSlides[slideIdx] || null;
+
+  const activeSlideDisplayMs = useMemo(() => {
+    if (!activeSlide) {
+      return Math.max(500, Number(slideDurationMs || 0) || 8000);
+    }
+    if (
+      activeSlide.fullscreen &&
+      activeSlide.fullscreenDurationMode === "duration"
+    ) {
+      return activeSlide.fullscreenDurationMs;
+    }
+    return activeSlide.slideDurationMs;
+  }, [activeSlide, slideDurationMs]);
+
+  // Slider timer: pakai durasi slide aktif (custom/global atau durasi fullscreen)
   useEffect(() => {
-    if (timerRef.current) window.clearInterval(timerRef.current);
+    if (timerRef.current) window.clearTimeout(timerRef.current);
     timerRef.current = null;
 
-    if (slides.length <= 1) return;
+    if (effectiveSlides.length <= 1) return;
 
-    const ms = Math.max(500, Number(slideDurationMs || 0) || 8000);
-    timerRef.current = window.setInterval(() => {
-      setSlideIdx((i) => (i + 1) % slides.length);
+    const ms = Math.max(500, activeSlideDisplayMs);
+    timerRef.current = window.setTimeout(() => {
+      setSlideIdx((i) => (i + 1) % effectiveSlides.length);
     }, ms);
 
     return () => {
-      if (timerRef.current) window.clearInterval(timerRef.current);
+      if (timerRef.current) window.clearTimeout(timerRef.current);
       timerRef.current = null;
     };
-  }, [slides.length, slideDurationMs]);
-
-  const activeSlide = slides[slideIdx] || null;
+  }, [slideIdx, effectiveSlides.length, activeSlideDisplayMs]);
 
   const resolvedBackgroundUrl =
     landingBackgroundUrl?.trim() || "/background-4.jpg";
@@ -770,6 +919,50 @@ export default function LandingPage() {
     backgroundPosition: "center",
     backgroundRepeat: "no-repeat",
   } as const;
+
+  if (activeSlide?.fullscreen) {
+    return (
+      <main
+        className="fixed inset-0 z-50 h-screen w-screen overflow-auto text-white"
+        style={mainBgStyle}
+      >
+        <div className="flex min-h-screen w-full flex-col bg-black/55 p-6 sm:p-8 backdrop-blur-sm">
+          <div className="flex flex-1 flex-col justify-center">
+            <SlideRenderer
+              post={activeSlide.post}
+              type={activeSlide.type}
+              mediaIntervalMs={mediaIntervalMs}
+              fullscreen
+            />
+          </div>
+
+          {effectiveSlides.length > 1 ? (
+            <div className="mt-3 flex items-center justify-end gap-2 opacity-60">
+              <div className="flex flex-wrap gap-1.5">
+                {effectiveSlides.slice(0, 24).map((s, i) => (
+                  <button
+                    key={s.key}
+                    type="button"
+                    onClick={() => setSlideIdx(i)}
+                    className={[
+                      "h-2.5 w-2.5 rounded-full border transition",
+                      i === slideIdx
+                        ? "border-white/80 bg-white"
+                        : "border-white/30 bg-white/15 hover:bg-white/30",
+                    ].join(" ")}
+                    aria-label={`Go to slide ${i + 1}`}
+                  />
+                ))}
+              </div>
+              <div className="text-sm text-white/80">
+                {slideIdx + 1}/{effectiveSlides.length}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </main>
+    );
+  }
 
   return (
     // <main className="min-h-screen bg-[#0047AB] text-white p-6">
@@ -795,9 +988,9 @@ export default function LandingPage() {
 
               <div className="flex items-center justify-center gap-2">
                 {/* Dots */}
-                {slides.length > 1 ? (
+                {effectiveSlides.length > 1 ? (
                   <div className="flex flex-wrap gap-1.5">
-                    {slides.slice(0, 24).map((s, i) => (
+                    {effectiveSlides.slice(0, 24).map((s, i) => (
                       <button
                         key={s.key}
                         type="button"
@@ -811,15 +1004,17 @@ export default function LandingPage() {
                         aria-label={`Go to slide ${i + 1}`}
                       />
                     ))}
-                    {slides.length > 24 ? (
+                    {effectiveSlides.length > 24 ? (
                       <div className="text-xs text-white/70 ml-2">
-                        +{slides.length - 24} more
+                        +{effectiveSlides.length - 24} more
                       </div>
                     ) : null}
                   </div>
                 ) : null}
                 <div className="text-xl text-white/70">
-                  {slides.length ? `${slideIdx + 1}/${slides.length}` : "0/0"}
+                  {effectiveSlides.length
+                    ? `${slideIdx + 1}/${effectiveSlides.length}`
+                    : "0/0"}
                 </div>
                 <div className="rounded-full border border-white/15 bg-white/10 px-2 py-1 text-xl text-white/85">
                   {activeSlide ? slideLabel(activeSlide.type) : "—"}
@@ -828,7 +1023,7 @@ export default function LandingPage() {
             </div>
 
             <div className="mt-4">
-              {slides.length === 0 ? (
+              {effectiveSlides.length === 0 ? (
                 <div className="rounded-2xl border border-white/15 bg-white/5 p-4 text-sm text-white/80">
                   Belum ada konten. Silakan buat post/schedule/media/donation di
                   CMS.

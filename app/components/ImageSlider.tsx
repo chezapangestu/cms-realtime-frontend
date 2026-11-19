@@ -6,10 +6,12 @@ export function ImageSlider({
   urls,
   intervalMs = 20000,
   fadeMs = 500,
+  fullscreen = false,
 }: {
   urls: string[];
   intervalMs?: number;
   fadeMs?: number;
+  fullscreen?: boolean;
 }) {
   const safe = useMemo(
     () => (Array.isArray(urls) ? urls.filter(Boolean) : []),
@@ -76,13 +78,25 @@ export function ImageSlider({
   const nextUrl = next !== null ? safe[next] : null;
 
   return (
-    <div className="relative w-full overflow-hidden rounded-2xl border border-white/15 bg-white/10">
-      <div className="relative aspect-video w-full">
+    <div
+      className={
+        fullscreen
+          ? "relative h-full w-full overflow-hidden bg-black"
+          : "relative w-full overflow-hidden rounded-2xl border border-white/15 bg-white/10"
+      }
+    >
+      <div
+        className={
+          fullscreen ? "relative h-full w-full" : "relative aspect-video w-full"
+        }
+      >
         {/* active */}
         <img
           src={activeUrl}
           alt={`slide-${active}`}
-          className="absolute inset-0 h-full w-full object-cover"
+          className={`absolute inset-0 h-full w-full ${
+            fullscreen ? "object-contain" : "object-cover"
+          }`}
           draggable={false}
         />
 
@@ -92,7 +106,8 @@ export function ImageSlider({
             src={nextUrl}
             alt={`slide-${next}`}
             className={[
-              "absolute inset-0 h-full w-full object-cover",
+              "absolute inset-0 h-full w-full",
+              fullscreen ? "object-contain" : "object-cover",
               "transition-opacity ease-out",
               fadeIn ? "opacity-100" : "opacity-0",
             ].join(" ")}

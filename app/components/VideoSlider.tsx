@@ -7,11 +7,13 @@ export function VideoSlider({
   intervalMs = 15000,
   fadeMs = 600,
   muted = true,
+  fullscreen = false,
 }: {
   urls: string[];
   intervalMs?: number;
   fadeMs?: number;
   muted?: boolean;
+  fullscreen?: boolean;
 }) {
   const safe = useMemo(
     () => (Array.isArray(urls) ? urls.filter(Boolean).map(String) : []),
@@ -97,11 +99,23 @@ export function VideoSlider({
   const nextUrl = next !== null ? safe[next] : null;
 
   return (
-    <div className="relative w-full overflow-hidden rounded-2xl border border-white/15 bg-black">
-      <div className="relative aspect-video w-full">
+    <div
+      className={
+        fullscreen
+          ? "relative h-full w-full overflow-hidden bg-black"
+          : "relative w-full overflow-hidden rounded-2xl border border-white/15 bg-black"
+      }
+    >
+      <div
+        className={
+          fullscreen ? "relative h-full w-full" : "relative aspect-video w-full"
+        }
+      >
         <video
           ref={activeRef}
-          className="absolute inset-0 h-full w-full object-cover"
+          className={`absolute inset-0 h-full w-full ${
+            fullscreen ? "object-contain" : "object-cover"
+          }`}
           src={activeUrl}
           autoPlay
           muted={muted}
@@ -114,7 +128,8 @@ export function VideoSlider({
           <video
             ref={nextRef}
             className={[
-              "absolute inset-0 h-full w-full object-cover",
+              "absolute inset-0 h-full w-full",
+              fullscreen ? "object-contain" : "object-cover",
               "transition-opacity ease-out",
               fadeIn ? "opacity-100" : "opacity-0",
             ].join(" ")}

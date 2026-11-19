@@ -27,6 +27,13 @@ import {
   makeEmptyFields,
   getOrderValue,
   computeMaxFilledBlock,
+  SLIDE_KINDS,
+  SLIDE_DURATION_MODE_KEY,
+  SLIDE_DURATION_MS_KEY,
+  getFullscreenFieldKeys,
+  getPostSlideDurationConfig,
+  getSlideFullscreenConfig,
+  type SlideKind,
 } from "./_lib/helpers";
 
 import {
@@ -46,10 +53,14 @@ import { useNotice, type Phase } from "./_lib/useNotice";
 import { PostBlocksEditor } from "./_components/PostBlocksEditor";
 import { PostMediaEditor } from "./_components/PostMediaEditor";
 import { PostLayoutEditor } from "./_components/PostLayoutEditor";
+import { SlideFullscreenEditor } from "./_components/SlideFullscreenEditor";
 
 import { useSocket } from "./_lib/socket";
 
-import { SettingsEditor } from "../settings/_components/SettingsEditor";
+import {
+  fetchSettings,
+  normalizeSettingsFromSocket,
+} from "../../../lib/settingsApi";
 
 // untuk tab di edit drawer
 type PostsTab = "content" | "media" | "donation" | "layout" | "schedule";
@@ -123,6 +134,8 @@ export default function AdminPage() {
 
   // list
   const [posts, setPosts] = useState<PostItem[]>([]);
+  const [globalSlideDurationMs, setGlobalSlideDurationMs] =
+    useState<number>(8000);
 
   // CREATE form state
   const [createMediaType, setCreateMediaType] = useState<MediaType>("images");
@@ -210,8 +223,26 @@ export default function AdminPage() {
   function hasLayout(fields: Record<string, string> | undefined) {
     const f = fields || {};
     return (
-      cleanStr(f.display_order).length > 0 || f.layout_full_span === "true"
+      cleanStr(f.display_order).length > 0 ||
+      f.layout_full_span === "true" ||
+      f[SLIDE_DURATION_MODE_KEY] === "custom"
     );
+  }
+
+  function normalizeTimingFields(fields: Record<string, string>) {
+    const next = { ...fields };
+    if (next[SLIDE_DURATION_MODE_KEY] === "custom") {
+      const cfg = getPostSlideDurationConfig(next, globalSlideDurationMs);
+      next[SLIDE_DURATION_MS_KEY] = String(cfg.customMs);
+    }
+    for (const k of SLIDE_KINDS) {
+      const fsCfg = getSlideFullscreenConfig(next, k.type);
+      if (fsCfg.enabled && fsCfg.durationMode === "duration") {
+        const { durationMsKey } = getFullscreenFieldKeys(k.type);
+        next[durationMsKey] = String(fsCfg.durationMs);
+      }
+    }
+    return next;
   }
 
   function getInitialEditTab(p: PostItem): EditTab {
@@ -257,6 +288,13 @@ export default function AdminPage() {
   // initial load
   useEffect(() => {
     refreshList();
+    fetchSettings(apiBase)
+      .then((s) =>
+        setGlobalSlideDurationMs(
+          Math.max(500, Number(s.slide_duration_ms || 8000)),
+        ),
+      )
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -279,12 +317,21 @@ export default function AdminPage() {
       setEditing((curr) => (curr?.id === id ? null : curr));
     };
 
+    const onSettingsUpdate = (row: any) => {
+      const s = normalizeSettingsFromSocket(row);
+      setGlobalSlideDurationMs(
+        Math.max(500, Number(s.slide_duration_ms || 8000)),
+      );
+    };
+
     socket.on("post:upsert", onUpsert);
     socket.on("post:delete", onDelete);
+    socket.on("settings:update", onSettingsUpdate);
 
     return () => {
       socket.off("post:upsert", onUpsert);
       socket.off("post:delete", onDelete);
+      socket.off("settings:update", onSettingsUpdate);
     };
   }, [socket]);
 
@@ -308,15 +355,15 @@ export default function AdminPage() {
   }, [socket]);
 
   // open edit drawer
-  function openEdit(p: PostItem) {
+  function openEdit(p: PostItem, initialTab?: EditTab) {
     clearNotice();
     setEditing(p);
     setEditFields({ ...makeEmptyFields(), ...(p.fields || {}) });
     setEditVisibleBlocks(computeMaxFilledBlock(p.fields));
     setEditSchedule(parseScheduleFromFields(p.fields));
 
-    // ✅ initial tab otomatis berdasarkan isi post
-    setEditTab(getInitialEditTab(p));
+    // ✅ initial tab otomatis berdasarkan isi post (atau sesuai parameter)
+    setEditTab(initialTab ?? getInitialEditTab(p));
 
     const mt = (p.media_type as MediaType | null) || "images";
     setEditMediaType(mt);
@@ -380,7 +427,7 @@ export default function AdminPage() {
       setPhase("creating");
       pushStatus("Creating post & pushing realtime...");
 
-      const payloadFields = { ...createFields };
+      const payloadFields = normalizeTimingFields(createFields);
       payloadFields[SCHEDULE_KEY] = toScheduleJson(createSchedule);
 
       await createPost(apiBase, {
@@ -428,7 +475,7 @@ export default function AdminPage() {
     }
 
     try {
-      const payload: any = { fields: { ...editFields } };
+      const payload: any = { fields: normalizeTimingFields(editFields) };
 
       // ✅ inject schedule sekali, tidak ketimpa
       payload.fields[SCHEDULE_KEY] = toScheduleJson(editSchedule);
@@ -605,9 +652,27 @@ export default function AdminPage() {
     const fullSpan = f.layout_full_span === "true";
     if (fullSpan) chips.push({ label: "Full Span", tone: "neutral" });
 
+    const durationCfg = getPostSlideDurationConfig(f, globalSlideDurationMs);
+    const customDurationChip =
+      durationCfg.mode === "custom"
+        ? `Slide: ${durationCfg.customMs}ms`
+        : null;
+
+    const fullscreenItems = SLIDE_KINDS.map((k) => {
+      const fs = getSlideFullscreenConfig(f, k.type);
+      return {
+        type: k.type,
+        label: k.label,
+        tab: k.tab,
+        ...fs,
+      };
+    }).filter((x) => x.enabled);
+
     return {
       chips,
       titlePreview,
+      customDurationChip,
+      fullscreenItems,
     };
   }
 
@@ -616,14 +681,16 @@ export default function AdminPage() {
     tone = "neutral",
   }: {
     children: React.ReactNode;
-    tone?: "neutral" | "good" | "info";
+    tone?: "neutral" | "good" | "info" | "warn";
   }) {
     const cls =
       tone === "good"
         ? "border-emerald-200 bg-emerald-50 text-emerald-800"
         : tone === "info"
           ? "border-sky-200 bg-sky-50 text-sky-800"
-          : "border-zinc-200 bg-zinc-50 text-zinc-600";
+          : tone === "warn"
+            ? "border-amber-200 bg-amber-50 text-amber-800"
+            : "border-zinc-200 bg-zinc-50 text-zinc-600";
 
     return (
       <span className={`rounded-full border px-2 py-0.5 text-xs ${cls}`}>
@@ -657,6 +724,47 @@ export default function AdminPage() {
       );
     });
   }, [posts]);
+
+  const activeFullscreenEntries = useMemo(() => {
+    const entries: {
+      key: string;
+      post: PostItem;
+      postLabel: string;
+      type: SlideKind;
+      typeLabel: string;
+      tab: EditTab;
+      durationMode: "duration" | "always";
+      durationMs: number;
+    }[] = [];
+
+    for (const p of sortedPosts) {
+      const f = p.fields || {};
+      const postLabel =
+        cleanStr(f.title_1) ||
+        cleanStr(f.schedule_section_title) ||
+        cleanStr(f.infak_title) ||
+        cleanStr(f.wakaf_title) ||
+        cleanStr(f.zakat_title) ||
+        badge(p);
+
+      for (const k of SLIDE_KINDS) {
+        const fs = getSlideFullscreenConfig(f, k.type);
+        if (!fs.enabled) continue;
+        entries.push({
+          key: `${p.id}:${k.type}`,
+          post: p,
+          postLabel,
+          type: k.type,
+          typeLabel: k.label,
+          tab: k.tab,
+          durationMode: fs.durationMode,
+          durationMs: fs.durationMs,
+        });
+      }
+    }
+
+    return entries;
+  }, [sortedPosts]);
 
   async function movePost(postId: string, direction: "up" | "down") {
     if (isBusy) return;
@@ -814,13 +922,22 @@ export default function AdminPage() {
         {/* Tab panels */}
         <div className="mt-4">
           {tab === "content" ? (
-            <PostBlocksEditor
-              fields={createFields}
-              setFields={setCreateFields}
-              visibleBlocks={createVisibleBlocks}
-              setVisibleBlocks={setCreateVisibleBlocks}
-              disabled={isBusy}
-            />
+            <div className="grid gap-3">
+              <PostBlocksEditor
+                fields={createFields}
+                setFields={setCreateFields}
+                visibleBlocks={createVisibleBlocks}
+                setVisibleBlocks={setCreateVisibleBlocks}
+                disabled={isBusy}
+              />
+              <SlideFullscreenEditor
+                type="post"
+                fields={createFields}
+                setFields={setCreateFields}
+                disabled={isBusy}
+                idPrefix="create"
+              />
+            </div>
           ) : null}
 
           {tab === "schedule" ? (
@@ -835,42 +952,67 @@ export default function AdminPage() {
                 onChange={setCreateSchedule}
                 disabled={isBusy}
               />
+              <SlideFullscreenEditor
+                type="schedule"
+                fields={createFields}
+                setFields={setCreateFields}
+                disabled={isBusy}
+                idPrefix="create"
+              />
             </div>
           ) : null}
 
           {tab === "media" ? (
-            <PostMediaEditor
-              mode="create"
-              mediaType={createMediaType}
-              setMediaType={setCreateMediaType}
-              disabled={isBusy}
-              onPickImages={setCreateImages}
-              onPickVideo={setCreateVideo}
-            />
+            <div className="grid gap-3">
+              <PostMediaEditor
+                mode="create"
+                mediaType={createMediaType}
+                setMediaType={setCreateMediaType}
+                disabled={isBusy}
+                onPickImages={setCreateImages}
+                onPickVideo={setCreateVideo}
+              />
+              <SlideFullscreenEditor
+                type="media"
+                fields={createFields}
+                setFields={setCreateFields}
+                disabled={isBusy}
+                idPrefix="create"
+              />
+            </div>
           ) : null}
 
           {tab === "donation" ? (
-            <div className="grid gap-3 md:grid-cols-3">
-              <DonationBlock
-                label="Infak"
-                prefix="infak"
+            <div className="grid gap-3">
+              <div className="grid gap-3 md:grid-cols-3">
+                <DonationBlock
+                  label="Infak"
+                  prefix="infak"
+                  fields={createFields}
+                  setFields={setCreateFields}
+                  disabled={isBusy}
+                />
+                <DonationBlock
+                  label="Wakaf"
+                  prefix="wakaf"
+                  fields={createFields}
+                  setFields={setCreateFields}
+                  disabled={isBusy}
+                />
+                <DonationBlock
+                  label="Zakat"
+                  prefix="zakat"
+                  fields={createFields}
+                  setFields={setCreateFields}
+                  disabled={isBusy}
+                />
+              </div>
+              <SlideFullscreenEditor
+                type="donation"
                 fields={createFields}
                 setFields={setCreateFields}
                 disabled={isBusy}
-              />
-              <DonationBlock
-                label="Wakaf"
-                prefix="wakaf"
-                fields={createFields}
-                setFields={setCreateFields}
-                disabled={isBusy}
-              />
-              <DonationBlock
-                label="Zakat"
-                prefix="zakat"
-                fields={createFields}
-                setFields={setCreateFields}
-                disabled={isBusy}
+                idPrefix="create"
               />
             </div>
           ) : null}
@@ -880,6 +1022,8 @@ export default function AdminPage() {
               fields={createFields}
               setFields={setCreateFields}
               disabled={isBusy}
+              globalSlideDurationMs={globalSlideDurationMs}
+              idPrefix="create"
             />
           ) : null}
         </div>
@@ -910,6 +1054,48 @@ export default function AdminPage() {
           <div className="text-xs text-zinc-500">{posts.length} items</div>
         </div>
 
+        {/* FULLSCREEN ACTIVE LIST / CHIPS */}
+        <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-semibold text-amber-900">
+              Post Fullscreen Aktif
+            </div>
+            <div className="text-xs text-amber-800">
+              {activeFullscreenEntries.length} aktif
+            </div>
+          </div>
+
+          {activeFullscreenEntries.length === 0 ? (
+            <div className="mt-2 text-xs text-amber-800/80">
+              Belum ada post/bagian yang mengaktifkan mode Fullscreen.
+            </div>
+          ) : (
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              {activeFullscreenEntries.map((entry) => (
+                <button
+                  key={entry.key}
+                  type="button"
+                  onClick={() => openEdit(entry.post, entry.tab)}
+                  disabled={isBusy}
+                  title="Klik untuk edit konfigurasi fullscreen"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-white px-3 py-1 text-xs font-medium text-amber-900 shadow-sm transition hover:bg-amber-100 disabled:opacity-60"
+                >
+                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                  <span className="max-w-[180px] truncate font-semibold">
+                    {entry.postLabel}
+                  </span>
+                  <span className="text-amber-700">• {entry.typeLabel}</span>
+                  <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-800">
+                    {entry.durationMode === "always"
+                      ? "Tampil terus"
+                      : `${entry.durationMs} ms`}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         <div className="mt-4 grid gap-3">
           {posts.length === 0 ? (
             <div className="text-sm text-zinc-500">Belum ada post.</div>
@@ -934,6 +1120,26 @@ export default function AdminPage() {
                         <Chip key={idx} tone={c.tone}>
                           {c.label}
                         </Chip>
+                      ))}
+
+                      {preview.customDurationChip ? (
+                        <Chip tone="info">{preview.customDurationChip}</Chip>
+                      ) : null}
+
+                      {preview.fullscreenItems.map((fs) => (
+                        <button
+                          key={fs.type}
+                          type="button"
+                          onClick={() => openEdit(p, fs.tab)}
+                          disabled={isBusy}
+                          className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-60"
+                        >
+                          Fullscreen: {fs.label} (
+                          {fs.durationMode === "always"
+                            ? "Tampil terus"
+                            : `${fs.durationMs}ms`}
+                          )
+                        </button>
                       ))}
 
                       {/* optional: judul singkat */}
@@ -1080,13 +1286,22 @@ export default function AdminPage() {
             <div className="p-5">
               {/* CONTENT TAB */}
               {editTab === "content" ? (
-                <PostBlocksEditor
-                  fields={editFields}
-                  setFields={setEditFields}
-                  visibleBlocks={editVisibleBlocks}
-                  setVisibleBlocks={setEditVisibleBlocks}
-                  disabled={isBusy}
-                />
+                <div className="grid gap-3">
+                  <PostBlocksEditor
+                    fields={editFields}
+                    setFields={setEditFields}
+                    visibleBlocks={editVisibleBlocks}
+                    setVisibleBlocks={setEditVisibleBlocks}
+                    disabled={isBusy}
+                  />
+                  <SlideFullscreenEditor
+                    type="post"
+                    fields={editFields}
+                    setFields={setEditFields}
+                    disabled={isBusy}
+                    idPrefix="edit"
+                  />
+                </div>
               ) : null}
 
               {editTab === "schedule" ? (
@@ -1101,45 +1316,70 @@ export default function AdminPage() {
                     onChange={setEditSchedule}
                     disabled={isBusy}
                   />
+                  <SlideFullscreenEditor
+                    type="schedule"
+                    fields={editFields}
+                    setFields={setEditFields}
+                    disabled={isBusy}
+                    idPrefix="edit"
+                  />
                 </div>
               ) : null}
 
               {/* MEDIA TAB */}
               {editTab === "media" ? (
-                <PostMediaEditor
-                  mode="edit"
-                  mediaType={editMediaType}
-                  setMediaType={setEditMediaType}
-                  disabled={isBusy}
-                  existingMediaUrls={editing.media_urls}
-                  onPickImages={setEditImages}
-                  onPickVideo={setEditVideo}
-                />
+                <div className="grid gap-3">
+                  <PostMediaEditor
+                    mode="edit"
+                    mediaType={editMediaType}
+                    setMediaType={setEditMediaType}
+                    disabled={isBusy}
+                    existingMediaUrls={editing.media_urls}
+                    onPickImages={setEditImages}
+                    onPickVideo={setEditVideo}
+                  />
+                  <SlideFullscreenEditor
+                    type="media"
+                    fields={editFields}
+                    setFields={setEditFields}
+                    disabled={isBusy}
+                    idPrefix="edit"
+                  />
+                </div>
               ) : null}
 
               {/* DONATION TAB */}
               {editTab === "donation" ? (
-                <div className="grid gap-3 md:grid-cols-3">
-                  <DonationBlock
-                    label="Infak"
-                    prefix="infak"
+                <div className="grid gap-3">
+                  <div className="grid gap-3 md:grid-cols-3">
+                    <DonationBlock
+                      label="Infak"
+                      prefix="infak"
+                      fields={editFields}
+                      setFields={setEditFields}
+                      disabled={isBusy}
+                    />
+                    <DonationBlock
+                      label="Wakaf"
+                      prefix="wakaf"
+                      fields={editFields}
+                      setFields={setEditFields}
+                      disabled={isBusy}
+                    />
+                    <DonationBlock
+                      label="Zakat"
+                      prefix="zakat"
+                      fields={editFields}
+                      setFields={setEditFields}
+                      disabled={isBusy}
+                    />
+                  </div>
+                  <SlideFullscreenEditor
+                    type="donation"
                     fields={editFields}
                     setFields={setEditFields}
                     disabled={isBusy}
-                  />
-                  <DonationBlock
-                    label="Wakaf"
-                    prefix="wakaf"
-                    fields={editFields}
-                    setFields={setEditFields}
-                    disabled={isBusy}
-                  />
-                  <DonationBlock
-                    label="Zakat"
-                    prefix="zakat"
-                    fields={editFields}
-                    setFields={setEditFields}
-                    disabled={isBusy}
+                    idPrefix="edit"
                   />
                 </div>
               ) : null}
@@ -1150,6 +1390,8 @@ export default function AdminPage() {
                   fields={editFields}
                   setFields={setEditFields}
                   disabled={isBusy}
+                  globalSlideDurationMs={globalSlideDurationMs}
+                  idPrefix="edit"
                 />
               ) : null}
             </div>
