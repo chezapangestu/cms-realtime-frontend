@@ -1,0 +1,11 @@
+{
+	"folders": [
+		{
+			"path": "../../.."
+		},
+		{
+			"path": "../../../../cms-realtime-backend"
+		}
+	],
+	"settings": {}
+}
