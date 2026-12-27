@@ -5,7 +5,7 @@ import Link from "next/link";
 export default function Home() {
   return (
     // <main className="min-h-screen bg-[#4682B4] text-white flex items-center justify-center p-6">
-    <main className="min-h-screen bg-[#0047AB] text-white flex items-center justify-center p-6">
+    <main className="min-h-screen bg-[#ffffff] text-white flex items-center justify-center p-6">
       <div className="w-full max-w-xl rounded-3xl border border-white/20 bg-white/10 backdrop-blur p-6 shadow-xl">
         <div className="text-2xl font-semibold tracking-tight">
           Pilih Halaman
@@ -32,6 +32,16 @@ export default function Home() {
             Smartboard
             <div className="mt-1 text-xs font-medium text-white/80">
               Halaman CMS board (existing)
+            </div>
+          </Link>
+
+          <Link
+            href="/donasi"
+            className="rounded-2xl border border-[#cbf826]/40 bg-[#0047AB]/60 px-4 py-4 font-semibold text-center hover:bg-[#0047AB]/80 transition"
+          >
+            Donasi Ramadhan
+            <div className="mt-1 text-xs font-medium text-[#cbf826]">
+              Kupon Digital Masjid
             </div>
           </Link>
         </div>

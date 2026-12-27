@@ -3,6 +3,7 @@ export type CmsSettings = {
   slide_duration_ms: number; // untuk perpindahan tipe slide (post/schedule/media/donation)
   media_interval_ms: number; // khusus media slider (image/video)
   landing_background_url?: string;
+  donasi_target_kupon?: number; // target kupon donasi Ramadhan (default 500)
 };
 
 type SettingsRow = { id: string; fields: Record<string, any> };
@@ -24,6 +25,10 @@ export function normalizeSettingsFromSocket(input: any): CmsSettings {
       Number(fields?.media_interval_ms || 15000),
     ),
     landing_background_url: String(fields?.landing_background_url || ""),
+    donasi_target_kupon:
+      fields?.donasi_target_kupon != null
+        ? Number(fields.donasi_target_kupon) || 500
+        : 500,
   };
 }
 

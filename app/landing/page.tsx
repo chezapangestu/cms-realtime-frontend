@@ -630,17 +630,15 @@ function SlideRenderer({
           : "rounded-2xl border border-white/15 bg-white/5 p-4"
       }
     >
-      <div className={fullscreen ? "text-2xl font-semibold" : "text-base font-semibold"}>
+      <div
+        className={
+          fullscreen ? "text-2xl font-semibold" : "text-base font-semibold"
+        }
+      >
         Donation
       </div>
-      <div className="grid sm:grid-cols-1 justify-items-end ">
-        <div
-          className={`mt-3 grid gap-4 h-full w-full ${
-            fullscreen && items.length > 1
-              ? "md:grid-cols-2 lg:grid-cols-3"
-              : "sm:grid-cols-1"
-          }`}
-        >
+      <div className="justify-items-start mt-3">
+        <div className="space-y-4 w-full">
           {items.length ? (
             items.map((x) => (
               <div
@@ -651,7 +649,7 @@ function SlideRenderer({
                 <div className="mt-1 sm:text-4xl font-semibold line-clamp-2">
                   {x.title || "-"}
                 </div>
-                <div className="mt-1 sm:text-9xl font-bold text-[#FDDA0D] tabular-nums">
+                <div className="mt-1 sm:text-[10rem] font-bold text-[#FDDA0D] tabular-nums">
                   {x.amount > 0 ? formatIDR(x.amount) : ""}
                 </div>
                 {x.targetEnabled && x.target > 0
@@ -863,7 +861,9 @@ export default function LandingPage() {
 
   const alwaysFullscreenSlides = useMemo(
     () =>
-      slides.filter((s) => s.fullscreen && s.fullscreenDurationMode === "always"),
+      slides.filter(
+        (s) => s.fullscreen && s.fullscreenDurationMode === "always",
+      ),
     [slides],
   );
 

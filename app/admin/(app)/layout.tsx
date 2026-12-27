@@ -42,6 +42,11 @@ export default async function AdminLayout({
                 label="Settings"
                 desc="Global config"
               />
+              <NavItem
+                href="/admin/donasi"
+                label="Donasi"
+                desc="Verifikasi bukti transfer"
+              />
             </nav>
 
             <div className="rounded-2xl border border-zinc-200 bg-white p-2">

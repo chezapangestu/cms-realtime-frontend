@@ -34,6 +34,9 @@ export function SettingsEditor({
   // khusus interval media slider (image/video)
   const [mediaIntervalMs, setMediaIntervalMs] = useState<number>(15000);
 
+  // target kupon donasi Ramadhan
+  const [donasiTargetKupon, setDonasiTargetKupon] = useState<number>(500);
+
   // NEW: landing background
   const [landingBackgroundUrl, setLandingBackgroundUrl] = useState<string>("");
   const [backgroundFile, setBackgroundFile] = useState<File | null>(null);
@@ -47,6 +50,7 @@ export function SettingsEditor({
       setSlideDurationMs(Number(s.slide_duration_ms || 8000));
       setMediaIntervalMs(Number(s.media_interval_ms || 15000));
       setLandingBackgroundUrl(String(s.landing_background_url || ""));
+      setDonasiTargetKupon(Number(s.donasi_target_kupon || 500) || 500);
       pushStatus("Settings loaded.");
     } catch (e: any) {
       pushError(e?.message || "Failed to load settings");
@@ -76,6 +80,8 @@ export function SettingsEditor({
           Number.isFinite(mediaIntervalMs) ? mediaIntervalMs : 15000,
         ),
         landing_background_url: landingBackgroundUrl.trim(),
+        donasi_target_kupon:
+          Math.max(1, Number.isFinite(donasiTargetKupon) ? donasiTargetKupon : 500),
       };
 
       await updateSettings(apiBase, payload);
@@ -139,6 +145,7 @@ export function SettingsEditor({
       setSlideDurationMs(Number(s.slide_duration_ms || 8000));
       setMediaIntervalMs(Number(s.media_interval_ms || 15000));
       setLandingBackgroundUrl(String(s.landing_background_url || ""));
+      setDonasiTargetKupon(Number(s.donasi_target_kupon || 500) || 500);
       pushStatus("Settings updated (realtime).");
     };
 
@@ -359,6 +366,56 @@ export function SettingsEditor({
 
         <div className="mt-2 text-xs text-zinc-500">
           Minimal 500ms biar tidak terlalu cepat.
+        </div>
+      </div>
+
+      {/* TARGET KUPON DONASI */}
+      <div className="rounded-2xl border border-zinc-200 bg-white p-4">
+        <div className="text-sm font-semibold text-zinc-900">
+          Target Kupon Donasi Ramadhan
+        </div>
+        <div className="mt-1 text-xs text-zinc-500">
+          Jumlah kupon target program. Hanya donasi dengan status
+          VERIFIED yang dihitung ke target.
+        </div>
+
+        <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
+          <div className="grid gap-2">
+            <label className="text-sm font-medium text-zinc-800">
+              Target kupon (pcs)
+            </label>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              step={1}
+              value={donasiTargetKupon}
+              disabled={disabled || loading}
+              onChange={(e) => setDonasiTargetKupon(Number(e.target.value))}
+              className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-400 disabled:opacity-60"
+              placeholder="mis. 500"
+            />
+          </div>
+
+          <div className="flex gap-2 sm:justify-end">
+            <button
+              type="button"
+              onClick={() => setDonasiTargetKupon(500)}
+              disabled={disabled || loading}
+              className="rounded-xl border border-zinc-200 bg-white px-4 py-2 text-sm font-medium text-zinc-900 hover:bg-zinc-50 disabled:opacity-60"
+            >
+              Reset ke 500
+            </button>
+
+            <button
+              type="button"
+              onClick={save}
+              disabled={disabled || loading}
+              className="rounded-xl bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-60"
+            >
+              Save
+            </button>
+          </div>
         </div>
       </div>
     </div>
