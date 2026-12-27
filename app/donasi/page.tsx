@@ -8,7 +8,6 @@ import {
   formatIDR,
   formatTanggal,
   getRecord,
-  getRecordById,
   setStatus,
   summary,
   uploadBukti,
@@ -43,6 +42,7 @@ export default function DonasiPage() {
   const [bayarClicked, setBayarClicked] = useState(false);
   const [buktiFile, setBuktiFile] = useState<File | null>(null);
   const [buktiPreview, setBuktiPreview] = useState<string | null>(null);
+  const [buktiSaved, setBuktiSaved] = useState(false);
 
   const socketRef = useRef<ReturnType<typeof getSocket> | null>(null);
 
@@ -66,23 +66,6 @@ export default function DonasiPage() {
       }
     }
   }, [record]);
-
-  const forceLoadActive = useCallback(async () => {
-    const activeId = localStorage.getItem("cms_donasi_active_id");
-    if (activeId) {
-      const r = await getRecord(activeId);
-      if (r) {
-        setRecord(r);
-        setStep(r.status === "VERIFIED" ? "selesai" : "menunggu");
-        if (r.buktiUrl) setBuktiPreview(r.buktiUrl ?? null);
-        setBayarClicked(!!r.buktiUrl);
-        await refresh();
-        return;
-      }
-    }
-    setRecord(null);
-    setStep("form");
-  }, [refresh]);
 
   // Socket: live update saat admin verifikasi di tab lain / admin page
   useEffect(() => {
@@ -136,11 +119,12 @@ export default function DonasiPage() {
       setBuktiFile(null);
       setBuktiPreview(null);
       setBayarClicked(false);
+      setBuktiSaved(false);
       setJumlah("");
       await refresh();
       showNotice("ok", "Data donatur tersimpan. Silakan pilih jumlah kupon.");
-    } catch (err: any) {
-      showNotice("err", err?.message || "Gagal menyimpan data donatur.");
+    } catch {
+      showNotice("err", "Gagal menyimpan data donatur.");
     } finally {
       setLoading(false);
     }
@@ -160,6 +144,7 @@ export default function DonasiPage() {
       reader.onload = () => {
         setBuktiFile(compressed);
         setBuktiPreview(String(reader.result));
+        setBuktiSaved(false);
       };
       reader.readAsDataURL(compressed);
     };
@@ -206,6 +191,7 @@ export default function DonasiPage() {
     setLoading(true);
     try {
       setBayarClicked(true);
+      setBuktiSaved(false);
       setStep("menunggu");
       const updated = await setStatus(record.id, "PENDING");
       if (updated) {
@@ -213,8 +199,8 @@ export default function DonasiPage() {
         await refresh();
         showNotice("ok", "Silakan upload bukti transfer di bawah ini.");
       }
-    } catch (err: any) {
-      showNotice("err", err?.message || "Gagal mengupdate status.");
+    } catch {
+      showNotice("err", "Gagal mengupdate status.");
     } finally {
       setLoading(false);
     }
@@ -228,6 +214,7 @@ export default function DonasiPage() {
       if (updated) {
         setRecord(updated);
         setBuktiPreview(updated.buktiUrl ?? null);
+        setBuktiSaved(true);
         setBayarClicked(true);
         await refresh();
         showNotice(
@@ -235,8 +222,8 @@ export default function DonasiPage() {
           "Bukti transfer tersimpan. Menunggu verifikasi admin.",
         );
       }
-    } catch (err: any) {
-      showNotice("err", err?.message || "Gagal menyimpan bukti transfer.");
+    } catch {
+      showNotice("err", "Gagal menyimpan bukti transfer.");
     } finally {
       setLoading(false);
     }
@@ -346,7 +333,7 @@ export default function DonasiPage() {
 
           {/* Live Progress Bar */}
           <div className="mt-5 sm:mt-7">
-            <div className="flex items-center justify-between sm:text-4xl text-lg font-bold text-[#cbf826] tabular-nums mb-1">
+            <div className="flex items-center justify-between sm:text-4xl text-lg font-bold text-[#cbf826] tabular-nums">
               <span>Target Program</span>
               <span>
                 {sum.totalTerpenuhi} / {sum.target}
@@ -358,16 +345,11 @@ export default function DonasiPage() {
                 style={{ width: `${Math.min(100, sum.persen)}%` }}
               />
             </div>
-            {/* <div className="mt-2 sm:mt-3 text-xs sm:text-sm text-white/80 text-center">
-              Hanya menghitung kupon yang sudah status
-              <span className="font-bold text-[#cbf826]">VERIFIED</span>
-              agar tidak overclaim.
-            </div> */}
           </div>
 
           {notice && (
             <div
-              className={`rounded-xl px-4 py-3 text-sm ${
+              className={`rounded-xl px-4 py-3 text-sm mt-5 ${
                 notice.kind === "ok"
                   ? "bg-green-500/20 border border-green-500/40 text-green-200"
                   : "bg-red-500/20 border border-red-500/40 text-red-200"
@@ -668,30 +650,40 @@ export default function DonasiPage() {
                     </div>
                   )}
                 </div>
-                <button
-                  onClick={handleSimpanBukti}
-                  disabled={loading || !buktiFile}
-                  className={`w-full rounded-xl px-6 py-4 font-bold text-lg transition ${loading || !buktiFile ? "bg-white/10 text-white/40 border border-white/20" : "bg-white text-[#0047AB] hover:bg-white/90"}`}
-                >
-                  {loading ? "Menyimpan bukti..." : "Simpan Bukti Transfer"}
-                </button>
-                <div className="rounded-xl border border-[#16a34a]/30 bg-[#16a34a]/10 p-3">
-                  <div className="flex items-start gap-2">
-                    <span className="text-[#16a34a]">●</span>
-                    <div className="text-sm text-white">
-                      Bukti sudah diupload. Silakan tunggu verifikasi admin.
-                      Status akan berubah menjadi{" "}
-                      <span className="font-bold text-[#cbf826]">VERIFIED</span>{" "}
-                      setelah diverifikasi, lalu Kartu Kupon Digital akan
-                      tersedia.
+
+                {buktiSaved && buktiPreview && (
+                  <div className="rounded-xl border border-[#16a34a]/30 bg-[#16a34a]/10 p-3">
+                    <div className="flex items-start gap-2">
+                      <span className="text-[#16a34a]">●</span>
+                      <div className="text-sm text-white">
+                        Bukti sudah diupload. Silakan tunggu verifikasi admin.
+                        Status akan berubah menjadi{" "}
+                        <span className="font-bold text-[#cbf826]">
+                          VERIFIED
+                        </span>{" "}
+                        setelah diverifikasi, lalu Kartu Kupon Digital akan
+                        tersedia.
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
+
+                {!buktiSaved && (
+                  <button
+                    onClick={handleSimpanBukti}
+                    disabled={loading || !buktiFile}
+                    className={`w-full rounded-xl px-6 py-4 font-bold text-lg transition ${loading || !buktiFile ? "bg-white/10 text-white/40 border border-white/20" : "bg-white text-[#0047AB] hover:bg-white/90"}`}
+                  >
+                    {loading ? "Menyimpan bukti..." : "Simpan Bukti Transfer"}
+                  </button>
+                )}
+
                 {/* <button
                   onClick={() => {
                     setBayarClicked(false);
                     setBuktiFile(null);
                     setBuktiPreview(null);
+                    setBuktiSaved(false);
                   }}
                   className="mt-2 w-full text-xs text-white/60 underline underline-offset-4 hover:text-white transition"
                 >
@@ -786,6 +778,7 @@ export default function DonasiPage() {
                   setBayarClicked(false);
                   setBuktiFile(null);
                   setBuktiPreview(null);
+                  setBuktiSaved(false);
                 }}
                 className="flex-1 rounded-xl border border-white/30 bg-white/10 px-5 py-3 text-sm font-semibold text-white hover:bg-white/20 transition"
               >
@@ -797,8 +790,6 @@ export default function DonasiPage() {
 
         <div className="text-xs text-white/60 text-center mt-4">
           Catatan: Verifikasi pembayaran dilakukan secara manual oleh admin.
-          Gunakan menu &quot;Donasi&quot; di halaman admin untuk mengecek bukti
-          transfer dan mengubah status.
         </div>
       </div>
     </main>
